@@ -1,0 +1,40 @@
+name: Update playlist from Yandex Disk
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download playlist from Yandex Disk
+        run: |
+          PUBLIC_KEY="https://disk.yandex.ru/i/QgPUl6fwho5vXw"
+          RESPONSE=$(curl -fsSL -G "https://cloud-api.yandex.net/v1/disk/public/resources/download" --data-urlencode "public_key=$PUBLIC_KEY")
+          echo "Ответ API: $RESPONSE"
+          HREF=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['href'])")
+          curl -fsSL "$HREF" -o playlist.m3u
+          echo "Первые 200 байт:"
+          head -c 200 playlist.m3u
+          echo
+          if grep -qi "<!DOCTYPE html" playlist.m3u; then
+            echo "ОШИБКА: скачался HTML вместо плейлиста."
+            exit 1
+          fi
+          echo "Размер файла:"
+          wc -c playlist.m3u
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add playlist.m3u
+          git commit -m "Auto update $(date -u +%Y-%m-%d)" || echo "Нет изменений"
+          git push
